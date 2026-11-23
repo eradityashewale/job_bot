@@ -44,7 +44,7 @@ question is added to "Questions To Answer". Fill the answer in Excel; the next r
 ---
 # Wellfound bot (`wellfound_auto_apply.py`)
 Run: `python bots\wellfound\wellfound_auto_apply.py` (or `bots\wellfound\run_wellfound.bat`). It has its own tracker,
-`C:\Users\user\Desktop\Forex\Wellfound_Job_Applications.xlsx` (same tabs, created on first run), and its own Chrome profile in `bots/wellfound/wellfound_profile/`.
+`bots/wellfound/Wellfound_Job_Applications.xlsx` (same tabs, created on first run), and its own Chrome profile in `bots/wellfound/wellfound_profile/`.
 - It starts your normal Chrome and attaches to it, so Google sign-in works. On the first run, log in in that window. Later runs reuse the session.
 - Sources: your Wellfound job feed and role pages (Python / Backend / ML / AI / Data ...) for Pune and Remote, posted within `WF_POSTED_WITHIN_HOURS` (default 24).
 - The "note to hiring manager" is filled from `bots/wellfound/wellfound_note.txt` (`{company}`, `{title}`, `{years}` are replaced). Edit it to your liking.
@@ -54,7 +54,7 @@ Run: `python bots\wellfound\wellfound_auto_apply.py` (or `bots\wellfound\run_wel
 ---
 # Shine.com bot (`shine_auto_apply.py`)
 Run: `python bots\shine\shine_auto_apply.py` (or `bots\shine\run_shine.bat`; output goes to `bots\shine\logs\shine.log`).
-Tracker: `C:\Users\user\Desktop\Forex\Shine_Job_Applications.xlsx` (created on first run). It has the same tabs as the
+Tracker: `bots/shine/Shine_Job_Applications.xlsx` (created on first run). It has the same tabs as the
 other trackers, plus a Salary column and a "Company site link" column on the Manual Apply sheet. Chrome profile: `bots/shine/shine_profile/`.
 - Login: uses `SHINE_EMAIL` / `SHINE_PASSWORD` from `.env` if set. Otherwise it opens the login page and waits for you
   (OTP and Google login are fine). Later runs reuse the saved session.
@@ -68,7 +68,7 @@ other trackers, plus a Salary column and a "Company site link" column on the Man
 ---
 # Instahyre bot (`instahyre_auto_apply.py`)
 Run: `python bots\instahyre\instahyre_auto_apply.py` (or `bots\instahyre\run_instahyre.bat`; output goes to `bots\instahyre\logs\instahyre.log`).
-Tracker: `C:\Users\user\Desktop\Forex\Instahyre_Job_Applications.xlsx` (created on first run). It has the same tabs as the
+Tracker: `bots/instahyre/Instahyre_Job_Applications.xlsx` (created on first run). It has the same tabs as the
 other trackers, plus Skills and Job ID columns. Chrome profile: `bots/instahyre/instahyre_profile/`.
 - Login: uses `INSTAHYRE_EMAIL` / `INSTAHYRE_PASSWORD` if set. Otherwise it waits for you to log in (Google or LinkedIn is fine).
   If a Cloudflare "Just a moment / verify you are human" check appears, it waits up to 20 seconds for it to clear and then asks you to click it.
@@ -82,8 +82,8 @@ other trackers, plus Skills and Job ID columns. Chrome profile: `bots/instahyre/
 ---
 # LinkedIn email bot (`linkedin_email_apply.py`)
 Preview: `bots\linkedin\run_linkedin.bat --dry-run` (sends nothing). Live: `bots\linkedin\run_linkedin.bat`. Output goes to `bots\linkedin\logs\linkedin.log`.
-Tracker: `C:\Users\user\Desktop\Forex\LinkedIn_Job_Applications.xlsx`. Chrome profile: `bots/linkedin/linkedin_profile/`.
-- Resumes: put text PDFs in `bots/linkedin/resumes/` named `data_engineer.pdf`, `python_developer.pdf`, `llm_engineer.pdf`,
+Tracker: `bots/linkedin/LinkedIn_Job_Applications.xlsx`. Chrome profile: `bots/linkedin/linkedin_profile/`.
+- Resumes: put text PDFs in `bots/linkedin/resumes/` named `python_developer.pdf`, `llm_engineer.pdf`,
   `ml_engineer.pdf`, `backend_developer.pdf`. Only roles with a resume are searched. Backend falls back to the Python resume, ML to the LLM resume.
 - Email: set `LI_FULL_NAME` in `.env`. Log in to Gmail in the bot's Chrome window on the first live run. Mail is sent through the Gmail website and appears in your Sent folder. No password or SMTP setup is needed.
 - Cover letter: edit `bots/linkedin/linkedin_cover_letter.txt`. It only names skills found in both the post and the chosen resume. Posts with fewer than `LI_MIN_SKILL_MATCH` shared skills go to Needs review and are not emailed.

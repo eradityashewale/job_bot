@@ -34,7 +34,7 @@ def E(name, default=""):
     return os.getenv("LI_" + name, default).strip() or default
 
 
-TRACKER = Path(E("TRACKER_PATH", str(ROOT.parent / "LinkedIn_Job_Applications.xlsx")))
+TRACKER = Path(E("TRACKER_PATH", str(HERE / "LinkedIn_Job_Applications.xlsx")))
 LEDGER = Path(E("LEDGER_PATH", str(HERE / "linkedin_sent_log.jsonl")))
 RESUME_DIR = Path(E("RESUME_DIR", str(HERE / "resumes")))
 TEMPLATE = Path(E("COVER_LETTER_FILE", str(HERE / "linkedin_cover_letter.txt")))
@@ -76,11 +76,6 @@ ROLES = {
         "pattern": r"machine learning|\bml engineer|mlops|data scientist|computer vision",
         "queries": ["hiring machine learning engineer send resume email"],
     },
-    "data_engineer": {
-        "label": "Data Engineer", "fallback": [],
-        "pattern": r"data engineer|\betl\b|big data|data pipeline",
-        "queries": ["hiring data engineer send resume email", "data engineer opening share CV email"],
-    },
     "backend_developer": {
         "label": "Backend Developer", "fallback": ["python_developer"],
         "pattern": r"back[- ]?end (?:developer|engineer)|fastapi|django",
@@ -121,7 +116,8 @@ SEEKER = re.compile(r"open to work|i am looking for|i'm looking for|seeking (?:n
 SCAM = re.compile(r"registration fee|training fee|security deposit|processing fee|pay (?:a )?fee|"
                   r"job guarantee|guaranteed placement|placement assistance|enroll now|paid internship program|"
                   r"earn (?:rs|₹|\$)?\s*\d+.{0,12}(?:daily|per day)|telegram", re.I)
-BAD_TITLE = re.compile(r"\bjava\b|\.net|\bmern\b|\bios\b|\bqa\b|\btest(?:er|ing)?\b|power ?bi|\bsap\b|\breact\b|"
+DATA_ENG = re.compile(r"data[\s_-]*eng|\betl\b|big[\s-]*data|data[\s-]*pipeline|engineer\s*[,/(:-]+\s*data\b", re.I)  # never apply to these roles
+BAD_TITLE = re.compile(DATA_ENG.pattern + r"|\bjava\b|\.net|\bmern\b|\bios\b|\bqa\b|\btest(?:er|ing)?\b|power ?bi|\bsap\b|\breact\b|"
                        r"angular|golang|\bnode\b|front ?end|salesforce|android|\bphp\b|\bintern\b", re.I)
 OTHER_CITIES = re.compile(r"bangalore|bengaluru|hyderabad|chennai|mumbai|gurgaon|gurugram|noida|delhi|kolkata|"
                           r"ahmedabad|kochi|indore|jaipur|coimbatore|trivandrum|chandigarh", re.I)
@@ -318,6 +314,8 @@ def evaluate(post, resumes, template):
     title = extract_title(text)
     if title and BAD_TITLE.search(title):
         d["title"] = title; d["reason"] = "different tech stack"; return d
+    if not title and re.search(r"data[\s_-]*engineer", text, re.I):
+        d["reason"] = "data engineer role"; return d
     role = classify(title, text)
     if not role:
         d["reason"] = "role not relevant"; return d
@@ -506,13 +504,18 @@ class Ledger:
 # ----------------------------------------------------------------------------- tracker
 COLS = ["Found at", "Sent at", "Status", "Role", "Company", "Job title", "Recruiter email", "Posted by", "Location",
         "Experience", "Resume used", "Matched skills", "Email subject", "Post link", "Got reply? (fill in)",
-        "Notes", "Cover letter", "Post ID"]
-WIDTHS = [19, 19, 26, 24, 22, 30, 32, 24, 18, 12, 24, 38, 44, 40, 16, 34, 60, 30]
+        "Notes", "Cover letter", "Post ID", "Find post (LinkedIn search)"]
+WIDTHS = [19, 19, 26, 24, 22, 30, 32, 24, 18, 12, 24, 38, 44, 40, 16, 34, 60, 30, 40]
 SHEET, SKIPPED = "Applications", "Skipped Posts"
 SKIP_COLS = ["Checked at", "Reason", "Job title", "Recruiter email", "Posted by", "Post link", "Post ID"]
 HEAD_FILL = PatternFill("solid", fgColor="FF0B6BC2")
 HEAD_FONT = Font(bold=True, color="FFFFFFFF")
 STATUS_FILL = {"Sent": "FFC6EFCE", "Draft": "FFDDEBF7", "Needs": "FFFFEB9C", "Failed": "FFFFC7CE"}
+
+
+def find_post_url(email):
+    """LinkedIn search for the recruiter email, for posts whose direct link could not be read."""
+    return "https://www.linkedin.com/search/results/content/?" + urllib.parse.urlencode({"keywords": email})
 
 
 class Tracker:
@@ -533,6 +536,12 @@ class Tracker:
                     ws.column_dimensions[c.column_letter].width = w
                 ws.freeze_panes = "A2"
                 ws.auto_filter.ref = ws.dimensions
+        ws = self.wb[SHEET]
+        if ws.cell(1, 19).value != COLS[18]:
+            c = ws.cell(1, 19, COLS[18])
+            c.fill, c.font = HEAD_FILL, HEAD_FONT
+            ws.column_dimensions[c.column_letter].width = WIDTHS[18]
+            ws.auto_filter.ref = ws.dimensions
         self.rows = {self.wb[SHEET].cell(r, 18).value: r for r in range(2, self.wb[SHEET].max_row + 1)}
         self.skipped = {self.wb[SKIPPED].cell(r, 7).value for r in range(2, self.wb[SKIPPED].max_row + 1)}
 
@@ -551,9 +560,10 @@ class Tracker:
             self.rows[d["key"]] = r
             ws.cell(r, 1, stamp())
         values = {2: stamp() if status == "Sent" else None, 3: status, 4: ROLES[d["role"]]["label"] if d["role"] else "",
-                  5: d["company"], 6: d["title"], 7: d["email"], 8: clean_line(p.get("author"), 60), 9: d["loc"],
+                  5: d["company"], 6: d["title"], 7: d["email"], 8: clean_line(p.get("author") or p.get("poster"), 60), 9: d["loc"],
                   10: d["exp"], 11: d["resume"]["path"].name if d["resume"] else "", 12: ", ".join(d["skills"]),
-                  13: d["subject"], 14: p.get("url") or "", 16: note, 17: d["letter"], 18: d["key"]}
+                  13: d["subject"], 14: p.get("url") or "", 16: note, 17: d["letter"], 18: d["key"],
+                  19: find_post_url(d["email"]) if d["email"] else ""}
         for col, v in values.items():
             ws.cell(r, col).value = safe_cell(v)
         fill = next((v for k, v in STATUS_FILL.items() if status.startswith(k)), None)
@@ -562,13 +572,15 @@ class Tracker:
         ws.cell(r, 17).alignment = Alignment(wrap_text=False, vertical="top")
         if str(p.get("url") or "").startswith("https://www.linkedin.com/"):
             ws.cell(r, 14).hyperlink = p["url"]
+        if d["email"]:
+            ws.cell(r, 19).hyperlink = find_post_url(d["email"])
 
     def record_skip(self, d):
         if d["key"] in self.skipped:
             return
         p = d["post"]
         self.wb[SKIPPED].append([safe_cell(v) for v in (stamp(), d["reason"], d["title"], d["email"],
-                                                        clean_line(p.get("author"), 60), p.get("url") or "", d["key"])])
+                                                        clean_line(p.get("author") or p.get("poster"), 60), p.get("url") or "", d["key"])])
         self.skipped.add(d["key"])
 
     def save(self, note=""):
@@ -623,7 +635,11 @@ JS_POSTS = r"""() => {
     const urn = (c.outerHTML.match(/urn:li:(?:activity|ugcPost|share):\d+/) || [''])[0];
     const body = pick(c, '.update-components-text, .feed-shared-update-v2__description, [data-testid="expandable-text-box"]') || c.innerText;
     const mails = [...c.querySelectorAll('a[href^="mailto:"]')].map(a => a.href.slice(7).split('?')[0]);
-    return {urn, url: urn ? `https://www.linkedin.com/feed/update/${urn}/` : '',
+    const linkUrn = urn || (c.outerHTML.replace(/%3A/gi, ':').match(/urn:li:(?:activity|ugcPost|share):\d+/) || [''])[0];
+    const direct = [...c.querySelectorAll('a[href]')].map(a => a.href).find(h => /linkedin\.com\/(?:feed\/update\/urn|posts\/)/.test(h)) || '';
+    const poster = [...c.querySelectorAll('a[href*="/in/"], a[href*="/company/"]')].find(a => a.innerText.trim());
+    return {urn, url: linkUrn ? `https://www.linkedin.com/feed/update/${linkUrn}/` : direct.split('?')[0],
+            poster: poster ? poster.innerText.trim().split('\n')[0] : '',
             text: body + (mails.length ? '\n' + mails.join(' ') : ''),
             author: pick(c, '.update-components-actor__title span[aria-hidden="true"], .update-components-actor__title').split('\n')[0],
             headline: pick(c, '.update-components-actor__description span[aria-hidden="true"], .update-components-actor__description').split('\n')[0]};

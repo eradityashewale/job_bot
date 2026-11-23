@@ -44,13 +44,14 @@ MAX_RETRIES = int(os.getenv("MAX_PENDING_RETRIES", "5"))  # answered pending job
 SEARCH_PARALLEL = int(os.getenv("SEARCH_PARALLEL", "5"))  # search pages loaded at once (1 = old sequential)
 
 SLUGS = ["python-developer", "backend-developer", "ai-engineer", "machine-learning-engineer",
-         "data-engineer", "generative-ai-engineer", "llm-engineer", "ai-agent-developer",
+         "generative-ai-engineer", "llm-engineer", "ai-agent-developer",
          "fastapi-developer", "django-developer", "computer-vision-engineer", "mlops-engineer",
-         "data-scientist", "etl-developer", "python-backend-developer-fintech"]
+         "data-scientist", "python-backend-developer-fintech"]
 
 KW = re.compile(r"python|backend|back end|back-end|\bai\b|gen ?ai|generative|llm|agent|\bml\b|machine learning|"
-                r"data eng|mlops|vision|data scien|\betl\b|fastapi|django|\brag\b", re.I)
-BAD = re.compile(r"\bjava\b|\.net|mern|\bios\b|test|\bqa\b|power ?bi|\bsap\b|snowflake|react|angular|golang|"
+                r"mlops|vision|data scien|fastapi|django|\brag\b", re.I)
+DATA_ENG = re.compile(r"data[\s_-]*eng|\betl\b|big[\s-]*data|data[\s-]*pipeline|engineer\s*[,/(:-]+\s*data\b", re.I)  # never apply to these roles
+BAD = re.compile(DATA_ENG.pattern + r"|\bjava\b|\.net|mern|\bios\b|test|\bqa\b|power ?bi|\bsap\b|snowflake|react|angular|golang|"
                  r"node|frontend|front end|ui engineer|salesforce|android|php|devops engineer", re.I)
 
 ROLE_SHEETS = ["AI Engineer", "ML Engineer", "Python Developer", "Backend Developer", "Data Engineer"]
@@ -169,7 +170,7 @@ class Tracker:
         out = []
         for n in ROLE_SHEETS:
             for r in self.wb[n].iter_rows(min_row=2, values_only=True):
-                if str(r[6] or "").startswith("Pending") and r[9]:
+                if str(r[6] or "").startswith("Pending") and r[9] and n != "Data Engineer" and not DATA_ENG.search(str(r[2] or "")):
                     q = r[7] or ""
                     # retry only if we now hold an answer for the stored (last) question
                     last = q.split("NEW question:")[-1].strip() if "NEW question:" in q else q

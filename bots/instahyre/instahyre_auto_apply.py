@@ -38,9 +38,10 @@ load_dotenv(ROOT / ".env")
 E = lambda k, d: os.getenv("INSTAHYRE_" + k, d)
 EMAIL = E("EMAIL", "").strip()
 PASSWORD = E("PASSWORD", "").strip()
-TRACKER = Path(E("TRACKER_PATH", str(ROOT.parent / "Instahyre_Job_Applications.xlsx")))
-OTHER_TRACKERS = [p for p in E("ANSWER_TRACKERS", ";".join(str(ROOT.parent / f"{n}_Job_Applications.xlsx")
-                  for n in ("Naukri", "Indeed", "Wellfound", "Shine"))).split(";") if p.strip()]
+TRACKER = Path(E("TRACKER_PATH", str(HERE / "Instahyre_Job_Applications.xlsx")))
+INDEED_TRACKER = os.getenv("INDEED_TRACKER_PATH", str(ROOT.parent / "Indeed_Job_Applications.xlsx"))
+OTHER_TRACKERS = [p for p in E("ANSWER_TRACKERS", ";".join([str(ROOT / "bots" / n.lower() / f"{n}_Job_Applications.xlsx")
+                  for n in ('Naukri', 'Wellfound', 'Shine')] + [INDEED_TRACKER])).split(";") if p.strip()]
 MAX_APPS = int(E("MAX_APPLICATIONS", "25"))
 HEADLESS = E("HEADLESS", "false").lower() == "true"
 PROFILE_DIR = Path(E("USER_DATA_DIR", str(HERE / "instahyre_profile")))
@@ -55,12 +56,13 @@ LOGIN_WAIT = int(E("LOGIN_WAIT_SECONDS", "600"))
 BASE = "https://www.instahyre.com"
 
 SKILLS = [s.strip() for s in E("SKILLS", "python,django,fastapi,flask,machine learning,generative ai,llm,"
-                                "agentic ai,data engineering,mlops,computer vision,nlp").split(",") if s.strip()]
+                                "agentic ai,mlops,computer vision,nlp").split(",") if s.strip()]
 LOCATIONS = [s.strip() for s in E("LOCATIONS", "Pune,Work From Home").split(",") if s.strip()]
 
 KW = re.compile(r"python|backend|back end|back-end|\bai\b|gen ?ai|generative|llm|agent|\bml\b|machine learning|"
-                r"data eng|mlops|vision|data scien|\betl\b|fastapi|django|flask|\brag\b|\bnlp\b", re.I)
-BAD = re.compile(r"\bjava\b|\.net|mern|\bios\b|test|\bqa\b|sdet|power ?bi|\bsap\b|snowflake|react|angular|golang|"
+                r"mlops|vision|data scien|fastapi|django|flask|\brag\b|\bnlp\b", re.I)
+DATA_ENG = re.compile(r"data[\s_-]*eng|\betl\b|big[\s-]*data|data[\s-]*pipeline|engineer\s*[,/(:-]+\s*data\b", re.I)  # never apply to these roles
+BAD = re.compile(DATA_ENG.pattern + r"|\bjava\b|\.net|mern|\bios\b|test|\bqa\b|sdet|power ?bi|\bsap\b|snowflake|react|angular|golang|"
                  r"node|frontend|front end|ui engineer|salesforce|android|php|devops engineer|intern\b|"
                  r"fresher|trainee|sales|marketing|designer|analyst|manager|director|\bvp\b|head of", re.I)
 LOC_OK = re.compile(r"pune|work from home|remote|anywhere", re.I)
@@ -238,7 +240,7 @@ class Tracker:
         out = []
         for n in ROLE_SHEETS:
             for r in self.wb[n].iter_rows(min_row=2, values_only=True):
-                if str(r[6] or "").startswith("Pending") and r[9] and jid(str(r[9])):
+                if str(r[6] or "").startswith("Pending") and r[9] and n != "Data Engineer" and not DATA_ENG.search(str(r[2] or "")) and jid(str(r[9])):
                     qs = [x for x in str(r[7] or "").split(QSEP) if x.strip() and not x.startswith("(")]
                     single = r[8] not in (None, "") and len(qs) <= 1
                     if single or (qs and all(self.answer_for(x) is not None for x in qs)):

@@ -35,10 +35,10 @@ load_dotenv(ROOT / ".env")
 E = lambda k, d: os.getenv("SHINE_" + k, d)
 EMAIL = E("EMAIL", "").strip()
 PASSWORD = E("PASSWORD", "").strip()
-TRACKER = Path(E("TRACKER_PATH", str(ROOT.parent / "Shine_Job_Applications.xlsx")))
-OTHER_TRACKERS = [p for p in E("ANSWER_TRACKERS", f"{ROOT.parent / 'Naukri_Job_Applications.xlsx'};"
-                                                   f"{ROOT.parent / 'Indeed_Job_Applications.xlsx'};"
-                                                   f"{ROOT.parent / 'Wellfound_Job_Applications.xlsx'}").split(";") if p.strip()]
+TRACKER = Path(E("TRACKER_PATH", str(HERE / "Shine_Job_Applications.xlsx")))
+INDEED_TRACKER = os.getenv("INDEED_TRACKER_PATH", str(ROOT.parent / "Indeed_Job_Applications.xlsx"))
+OTHER_TRACKERS = [p for p in E("ANSWER_TRACKERS", ";".join([str(ROOT / "bots" / n.lower() / f"{n}_Job_Applications.xlsx")
+                  for n in ('Naukri', 'Wellfound')] + [INDEED_TRACKER])).split(";") if p.strip()]
 MAX_APPS = int(E("MAX_APPLICATIONS", "25"))
 HEADLESS = E("HEADLESS", "false").lower() == "true"
 PROFILE_DIR = Path(E("USER_DATA_DIR", str(HERE / "shine_profile")))
@@ -53,14 +53,15 @@ LOGIN_WAIT = int(E("LOGIN_WAIT_SECONDS", "600"))
 BASE = "https://www.shine.com"
 
 SEARCHES = [s.strip() for s in E("SEARCHES", "python developer,backend developer,python backend developer,"
-                                  "ai engineer,machine learning engineer,generative ai,llm engineer,data engineer,"
+                                  "ai engineer,machine learning engineer,generative ai,llm engineer,"
                                   "data scientist,django developer,fastapi developer,mlops engineer,"
                                   "computer vision engineer").split(",") if s.strip()]
 LOCATIONS = [s.strip() for s in E("LOCATIONS", "pune,").split(",")]   # "" = all India
 
 KW = re.compile(r"python|backend|back end|back-end|\bai\b|gen ?ai|generative|llm|agent|\bml\b|machine learning|"
-                r"data eng|mlops|vision|data scien|\betl\b|fastapi|django|flask|\brag\b", re.I)
-BAD = re.compile(r"\bjava\b|\.net|mern|\bios\b|test|\bqa\b|power ?bi|\bsap\b|snowflake|react|angular|golang|"
+                r"mlops|vision|data scien|fastapi|django|flask|\brag\b", re.I)
+DATA_ENG = re.compile(r"data[\s_-]*eng|\betl\b|big[\s-]*data|data[\s-]*pipeline|engineer\s*[,/(:-]+\s*data\b", re.I)  # never apply to these roles
+BAD = re.compile(DATA_ENG.pattern + r"|\bjava\b|\.net|mern|\bios\b|test|\bqa\b|power ?bi|\bsap\b|snowflake|react|angular|golang|"
                  r"node|frontend|front end|ui engineer|salesforce|android|php|devops engineer|intern\b|"
                  r"fresher|trainee|sales|marketing|designer|teacher|faculty|trainer", re.I)
 LOC_OK = re.compile(r"pune|remote|work from home|\bwfh\b|anywhere|all india|pan india", re.I)
@@ -238,7 +239,7 @@ class Tracker:
         out = []
         for n in ROLE_SHEETS:
             for r in self.wb[n].iter_rows(min_row=2, values_only=True):
-                if str(r[6] or "").startswith("Pending") and r[9] and jid(str(r[9])):
+                if str(r[6] or "").startswith("Pending") and r[9] and n != "Data Engineer" and not DATA_ENG.search(str(r[2] or "")) and jid(str(r[9])):
                     qs = [x for x in str(r[7] or "").split(QSEP) if x.strip() and not x.startswith("(")]
                     single = r[8] not in (None, "") and len(qs) <= 1
                     if single or (qs and all(self.answer_for(x) is not None for x in qs)):
