@@ -1,0 +1,34 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Browser sessions (contain login cookies)
+browser_profile/
+*_profile/
+
+# Logs and debug output
+logs/
+*.log
+*_debug.html
+
+# Personal application data
+*.xlsx
+~$*
+linkedin_sent_log.jsonl
+bots/linkedin/resumes/*
+!bots/linkedin/resumes/.gitkeep
+
+# Editor and OS files
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+Desktop.ini
+.DS_Store

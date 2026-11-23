@@ -1,0 +1,8 @@
+Hi,
+
+I'm a Python developer with {years}+ years of experience building backend services, data pipelines and AI/LLM applications (FastAPI, Django, ML/GenAI). The {title} role at {company} is a strong match for what I've been doing, and I'd love to contribute.
+
+I'm based in Pune and open to remote work. Happy to share more details or jump on a quick call.
+
+Thanks,
+Aditya
