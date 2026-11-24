@@ -65,7 +65,22 @@ LOCATIONS = [x.strip().lower() for x in E(
     "LOCATIONS", "pune,remote,work from home,wfh,pan india,anywhere in india").split(",") if x.strip()]
 
 # Checked in this order, so the most specific role wins a tie.
+# "files" lists extra resume names (glob patterns) tried after <role>.pdf.
 ROLES = {
+    "forex_developer": {
+        "label": "Forex MT5 Developer", "fallback": [], "files": ["*forex*.pdf", "*mt5*.pdf"],
+        "pattern": r"\bforex\b|\bfx (?:broker|crm|industry|tech)|\bmt[45]\b|meta ?trader|manager api|"
+                   r"broker(?:age)? (?:crm|tech|platform)|trading platform|\bib (?:commission|module|portal)|"
+                   r"introducing broker|copy ?trad|trade ?copier|\bpamm\b|\bmam\b|liquidity bridge|"
+                   r"payment gateway integration|\bpsp\b",
+        # LinkedIn needs every word to appear in the post, so niche searches stay short (2-3 words).
+        # The bot itself checks for an email and a hiring post, so those words are not needed here.
+        "date": E("FOREX_DATE_POSTED", "past-week"),   # forex posts are rare: look back a week
+        "queries": ["MT5 developer", "MT5 hiring", "MT5 manager API", "MetaTrader developer",
+                    "forex developer hiring", "forex CRM developer", "forex python developer",
+                    "forex backend developer", "forex broker hiring developer", "forex CRM hiring",
+                    "copy trading developer", "trading platform developer hiring"],
+    },
     "llm_engineer": {
         "label": "LLM / GenAI Engineer", "fallback": [],
         "pattern": r"\bllms?\b|gen ?ai|generative ai|\brag\b|langchain|agentic|ai agent|prompt engineer|\bai engineer",
@@ -106,6 +121,13 @@ SKILLS = {
     "LangGraph": r"\blanggraph\b", "LlamaIndex": r"\bllama ?index\b", "Hugging Face": r"hugging ?face",
     "Vector Databases": r"vector (?:db|database|store)|pinecone|chroma|weaviate|qdrant|faiss|milvus",
     "Prompt Engineering": r"prompt engineering", "AI Agents": r"ai agents?|agentic",
+    # forex / brokerage tech (from the forex resume)
+    "MT5 Manager API": r"manager api", "MetaTrader 5": r"\bmt5\b|meta ?trader ?5", "Forex": r"\bforex\b",
+    "Forex CRM": r"(?:forex|fx|broker(?:age)?) crm", "IB Commission": r"\bib\b|introducing broker|rebate",
+    "Copy Trading": r"copy ?trad|trade ?copier|\bpamm\b|\bmam\b", "Payment Gateways": r"payment gateway|\bpsp\b",
+    "Crypto Payments": r"\busdt\b|binance pay|crypto (?:payment|deposit)", "KYC": r"\bkyc\b", "AML": r"\baml\b",
+    "Webhooks": r"webhooks?", "SQLAlchemy": r"\bsqlalchemy\b", "JWT": r"\bjwt\b", "2FA": r"\b2fa\b|\btotp\b",
+    "Trade Sync": r"deal (?:sync|history)|trade (?:sync|history)",
 }
 SKILL_RE = {k: re.compile(v, re.I) for k, v in SKILLS.items()}
 
@@ -194,14 +216,21 @@ def extract_title(text):
     for pat in patterns:
         for m in re.finditer(pat, text or "", re.I):
             t = re.sub(r"#|[^\w\s/&+().\-]", " ", m.group(1))
-            t = re.split(r"\s+(?:with|in|at|for|who|location|exp|experience|to join)\b|\s[-–|]\s|\(", t, flags=re.I)[0]
+            t = re.split(r"\s+(?:with|in|at|for|who|location|exp|experience|to join)\b|\s[-–|]\s|\(|(?<!Sr)(?<!Jr)\.\s",
+                         t, flags=re.I)[0]
             t = clean_line(t, 60).strip(" -:.")
             if 3 <= len(t) <= 60 and (any_role.search(t) or BAD_TITLE.search(t)):
                 return t
     return ""
 
 
+FOREX_SIGNAL = re.compile(r"\bforex\b|\bmt[45]\b|meta ?trader|manager api", re.I)
+
+
 def classify(title, text):
+    # A post that mentions forex or MT5 gets the forex resume, even if its title says "Python Developer".
+    if FOREX_SIGNAL.search(f"{title}\n{text or ''}"):
+        return "forex_developer"
     if title:
         for key, r in ROLES.items():
             if re.search(r["pattern"], title, re.I):
@@ -349,7 +378,10 @@ def load_resumes():
     for key in ROLES:
         path = RESUME_DIR / f"{key}.pdf"
         if not path.exists():
-            continue
+            extra = [p for pat in ROLES[key].get("files", []) for p in sorted(RESUME_DIR.glob(pat))]
+            if not extra:
+                continue
+            path = extra[0]
         try:
             text = "\n".join(p.extract_text() or "" for p in PdfReader(str(path)).pages)
         except Exception as e:
@@ -712,20 +744,23 @@ def login(page):
                          lambda: has_session(page) and not blocked_by_check(page) and "/login" not in page.url, LOGIN_WAIT)
 
 
-def search_url(query):
+def search_url(query, date_posted=None):
     params = {"keywords": query, "origin": "FACETED_SEARCH", "sortBy": '["date_posted"]',
-              "datePosted": f'"{DATE_POSTED}"'}
+              "datePosted": f'"{date_posted or DATE_POSTED}"'}
     return "https://www.linkedin.com/search/results/content/?" + urllib.parse.urlencode(params)
 
 
-def scrape(page, query):
-    page.goto(search_url(query), wait_until="domcontentloaded", timeout=60000)
+def scrape(page, query, date_posted=None):
+    page.goto(search_url(query, date_posted), wait_until="domcontentloaded", timeout=60000)
     pause(4, 6)
     if blocked_by_check(page) and not wait_for_user(page, "LinkedIn is showing a security check.",
                                                     lambda: not blocked_by_check(page), CAPTCHA_WAIT):
         raise RuntimeError("security check not cleared")
     if "/login" in page.url or "/authwall" in page.url:
         raise RuntimeError("logged out")
+    if page.get_by_text(re.compile(r"^\s*No results found\s*$", re.I)).count():
+        log("   LinkedIn has no results for this search")
+        return []
     posts = {}
     for _ in range(SCROLLS + 1):
         page.evaluate(JS_POSTS)   # first pass opens "see more"
@@ -741,15 +776,15 @@ def scrape(page, query):
     return list(posts.values())
 
 
-def collect_posts(page, resumes):
-    keys = [k for k in ROLES if k in resumes or any(f in resumes for f in ROLES[k]["fallback"])]
+def collect_posts(page, resumes, only=None):
+    keys = [k for k in ROLES if (not only or k in only) and (k in resumes or any(f in resumes for f in ROLES[k]["fallback"]))]
     queries = [(k, q) for k in keys for q in ROLES[k]["queries"]]
     random.shuffle(queries)
     found, note = {}, ""
     for i, (key, q) in enumerate(queries, 1):
-        log(f"Search {i}/{len(queries)}: {q}")
+        log(f"Search {i}/{len(queries)}: {q} ({ROLES[key].get('date') or DATE_POSTED})")
         try:
-            posts = scrape(page, q)
+            posts = scrape(page, q, ROLES[key].get("date"))
         except RuntimeError as e:
             note = f"Stopped searching: {e}."
             log("!!", note); break
@@ -869,8 +904,12 @@ def main():
     ap = argparse.ArgumentParser(description="Email recruiters found in LinkedIn posts")
     ap.add_argument("--dry-run", action="store_true", help="write drafts to the tracker and send nothing")
     ap.add_argument("--max", type=int, default=MAX_PER_RUN, help="most emails or drafts this run")
+    ap.add_argument("--only", nargs="+", choices=list(ROLES), metavar="ROLE",
+                    help="search only these roles: " + ", ".join(ROLES))
     args = ap.parse_args()
     resumes, template = preflight()
+    if args.only:
+        log("Searching only: " + ", ".join(args.only))
     tracker, ledger = Tracker(TRACKER), Ledger(LEDGER)
     tracker.save("Starting")
     with sync_playwright() as pw:
@@ -884,7 +923,7 @@ def main():
             page.bring_to_front()
             if not login(page):
                 tracker.save("Stopped: LinkedIn login not completed."); log("!! LinkedIn login not completed."); return
-            posts, note = collect_posts(page, resumes)
+            posts, note = collect_posts(page, resumes, args.only)
             log(f"{len(posts)} unique posts collected")
             if mailer:
                 mailer.page.bring_to_front()
