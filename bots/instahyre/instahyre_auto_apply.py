@@ -20,6 +20,7 @@ Each run:
 Instahyre shows no "posted on" date, so freshness = job id (higher = newer) + the tracker
 (a job is only ever processed once). Set INSTAHYRE_MIN_JOB_ID to ignore older jobs.
 Never solves CAPTCHAs: it waits for you to do it in the window.
+changes
 """
 import os, re, sys, time, difflib, datetime, random, subprocess, urllib.request, threading, queue
 from pathlib import Path

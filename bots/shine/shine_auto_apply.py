@@ -242,9 +242,11 @@ class Tracker:
                 if str(r[6] or "").startswith("Pending") and r[9] and n != "Data Engineer" and not DATA_ENG.search(str(r[2] or "")) and jid(str(r[9])):
                     qs = [x for x in str(r[7] or "").split(QSEP) if x.strip() and not x.startswith("(")]
                     single = r[8] not in (None, "") and len(qs) <= 1
-                    if single or (qs and all(self.answer_for(x) is not None for x in qs)):
+                    unconfirmed = not qs and "not confirmed" in str(r[7] or "")
+                    if single or unconfirmed or (qs and all(self.answer_for(x) is not None for x in qs)):
                         out.append({"id": jid(str(r[9])), "url": str(r[9]), "company": r[1], "title": r[2],
-                                    "loc": r[3], "exp": r[4], "posted": r[5], "group": n, "age_h": 0})
+                                    "loc": r[3], "exp": r[4], "posted": r[5], "group": n, "age_h": 0,
+                                    "verify": unconfirmed})
         return out
 
     def _daily_table(self, s):
@@ -640,7 +642,19 @@ def main_apply_btn(page):
         has_text=re.compile(r"^\s*apply( now)?\s*$", re.I))
 
 
+# Shine marks an applied job with a chip: <span class="..._appliedChip__..." aria-label="You already applied to this job">
+APPLIED_MARK = "[class*='appliedChip']:not(article *), [aria-label*='already applied' i]:not(article *)"
+
+
+def has_applied_mark(page):
+    try:
+        return page.locator(APPLIED_MARK).count() > 0
+    except Exception:
+        return False
+
+
 def applied_state(page):
+    if has_applied_mark(page): return True
     try:
         body = page.inner_text("body", timeout=4000)[:6000]
     except Exception:
@@ -672,7 +686,10 @@ def apply_to(page, job, tr, relogged=False):
         return "skip", f"asks {job['exp']}, you have {EXPERIENCE}", []
 
     btns = page.locator("button:not(article button):visible, a:not(article a):visible")
-    if btns.filter(has_text=re.compile(r"^\s*applied\s*$", re.I)).count() or re.search(r"already applied|applied on", head, re.I):
+    if has_applied_mark(page) or btns.filter(has_text=re.compile(r"^\s*applied\s*$", re.I)).count() \
+            or re.search(r"already applied|applied on", head, re.I):
+        if job.get("verify"):                       # an earlier run clicked Apply but could not confirm it
+            return "applied", None, []
         return "skip", "already applied", []
     ext = btns.filter(has_text=re.compile(r"apply (on|at|via) (the )?(company|website|their|employer)|company site", re.I))
     btn = main_apply_btn(page)
