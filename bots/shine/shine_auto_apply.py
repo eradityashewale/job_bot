@@ -8,7 +8,7 @@ Each run:
      login page and WAITS for you (OTP / Google login are fine - you do them in the window).
   2. Searches Shine for each role (Pune + all-India, your experience band, newest first).
   3. Skips jobs already in the Shine tracker, irrelevant titles, posts older than
-     SHINE_POSTED_WITHIN_HOURS, wrong location, or an experience range that excludes your years.
+     SHINE_POSTED_WITHIN_HOURS (default 24: "1 day ago" or no date = skipped), wrong location, or an experience range that excludes your years.
   4. Applies. If the employer asks questions they are answered ONLY from saved answers
      (this tracker + Naukri/Indeed/Wellfound trackers, read-only). Required question without a
      saved answer -> 'Pending - needs your answer' + question added to 'Questions To Answer'.
@@ -46,6 +46,7 @@ CHROME = E("CHROME_PATH", os.getenv("WF_CHROME_PATH", r"C:\Program Files\Google\
 CDP_PORT = int(E("CDP_PORT", "9232"))
 EXPERIENCE = int(os.getenv("EXPERIENCE_YEARS", "5"))
 MAX_HOURS = int(E("POSTED_WITHIN_HOURS", "24"))
+MAX_REQ_EXP = int(E("MAX_REQUIRED_EXP", "8"))      # apply if the job asks for at most this many years (minimum)
 PAGES = int(E("PAGES_PER_SEARCH", "3"))            # result pages (20 jobs each) per search, newest first
 WORKERS = max(1, int(E("PARALLEL_TABS", "2")))     # jobs applied at the same time (one tab each)
 CAPTCHA_WAIT = int(os.getenv("CAPTCHA_WAIT_SECONDS", "180"))
@@ -64,7 +65,8 @@ DATA_ENG = re.compile(r"data[\s_-]*eng|\betl\b|big[\s-]*data|data[\s-]*pipeline|
 BAD = re.compile(DATA_ENG.pattern + r"|\bjava\b|\.net|mern|\bios\b|test|\bqa\b|power ?bi|\bsap\b|snowflake|react|angular|golang|"
                  r"node|frontend|front end|ui engineer|salesforce|android|php|devops engineer|intern\b|"
                  r"fresher|trainee|sales|marketing|designer|teacher|faculty|trainer", re.I)
-LOC_OK = re.compile(r"pune|remote|work from home|\bwfh\b|anywhere|all india|pan india", re.I)
+LOC_OK = re.compile(r"pune|mumbai|hyderabad|secunderabad|bangalore|bengaluru|banglore|"
+                    r"remote|work from home|\bwfh\b|anywhere|all india|pan india", re.I)
 
 ROLE_SHEETS = ["AI Engineer", "ML Engineer", "Python Developer", "Backend Developer", "Data Engineer"]
 ROLE_COLS = ["Checked at", "Company", "Job title", "Location", "Experience", "Posted", "Status",
@@ -210,6 +212,8 @@ class Tracker:
             v = ws.cell(r, 10).value
             if v and jid(str(v)) == job["id"]: row_idx = r; break
         if row_idx:
+            if str(ws.cell(row_idx, 7).value or "") != status:
+                ws.cell(row_idx, 1).value = now_ist()
             ws.cell(row_idx, 7).value = status
             ws.cell(row_idx, 8).value = qtext
         else:
@@ -298,7 +302,8 @@ class Tracker:
                 elif st.startswith("Skipped"): cnt["s"] += 1
         man = self.wb[MANUAL].max_row - 1
         msg = (f"{now_ist()} - applied {stats['applied']}, pending {stats['pending']}, "
-               f"manual {stats['manual']}, retried-ok {stats['retried']}, skipped {stats['skipped']}. "
+               f"manual {stats['manual']}, retried-ok {stats['retried']}, skipped {stats['skipped']}, "
+               f"already-applied added {stats.get('synced', 0)}. "
                f"{stats.get('note', '')}")
         keys = {"Last run": msg, "Applied": cnt["a"], "Pending - needs your answer": cnt["p"],
                 "Skipped": cnt["s"], "Manual apply (company site)": man,
@@ -467,9 +472,7 @@ def login(page):
 def fexp_codes(years):
     """Shine's experience filter buckets (fexp=N)."""
     buckets = [(0, 0), (1, 2), (3, 5), (6, 8), (9, 10), (11, 15), (16, 99)]
-    codes = [i + 1 for i, (lo, hi) in enumerate(buckets) if lo <= years <= hi]
-    nxt = [i + 1 for i, (lo, hi) in enumerate(buckets) if lo == years + 1]
-    return codes + nxt
+    return [i + 1 for i, (lo, hi) in enumerate(buckets) if lo <= MAX_REQ_EXP]   # 0 yrs .. MAX_REQ_EXP
 
 
 def search_url(q, loc, page_no=1):
@@ -509,17 +512,22 @@ def posted_hours(text):
     return None
 
 
+def too_old(h):
+    """Only jobs posted within the last MAX_HOURS count ('1 day ago' = 24h+ -> too old)."""
+    return h is not None and h >= MAX_HOURS
+
+
 def exp_ok(text):
-    """'4 to 9 Yrs' / '5 Yrs' / '3-8 years' -> does EXPERIENCE fit?"""
+    """'4 to 9 Yrs' / '0 to 3 Yrs' / '5 Yrs' -> apply if the job's minimum is <= MAX_REQ_EXP (8)."""
     t = (text or "").lower()
     m = re.search(r"(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*\+?\s*(?:yrs?|years?)", t)
     if m:
         lo, hi = int(m.group(1)), int(m.group(2))
-        return lo <= EXPERIENCE <= hi
+        return lo <= MAX_REQ_EXP
     m = re.search(r"(\d{1,2})\s*\+?\s*(?:yrs?|years?)", t)
     if m:
         n = int(m.group(1))
-        return EXPERIENCE - 2 <= n <= EXPERIENCE + 1
+        return n <= MAX_REQ_EXP
     return True
 
 
@@ -541,7 +549,7 @@ def collect(page, q, loc):
         if not cards: break
         out += cards
         ages = [posted_hours(c["posted"]) for c in cards]
-        if all(a is not None and a > MAX_HOURS for a in ages):
+        if all(too_old(a) for a in ages):
             break                                  # sorted by date: the rest is older
     return out
 
@@ -678,10 +686,12 @@ def apply_to(page, job, tr, relogged=False):
     if m: job["exp"] = job.get("exp") or m.group(1).strip()
     m = re.search(r"LOCATION\s*\n\s*([^\n]+)", head)
     if m: job["loc"] = job.get("loc") or m.group(1).strip()
-    if job.get("age_h") is None:
+    if job.get("age_h") is None and not job.get("group"):   # (retries of pending jobs are not re-aged)
         h = posted_hours(head)
-        if h is not None and h > MAX_HOURS:
-            return "skip", f"too old: posted {h}h ago (limit {MAX_HOURS}h)", []
+        if h is None:
+            return "skip", f"posting date not shown (only jobs < {MAX_HOURS}h old are applied)", []
+        if too_old(h):
+            return "skip", f"too old: posted {h}h+ ago (limit {MAX_HOURS}h)", []
     if not exp_ok(job.get("exp", "")):
         return "skip", f"asks {job['exp']}, you have {EXPERIENCE}", []
 
@@ -690,7 +700,7 @@ def apply_to(page, job, tr, relogged=False):
             or re.search(r"already applied|applied on", head, re.I):
         if job.get("verify"):                       # an earlier run clicked Apply but could not confirm it
             return "applied", None, []
-        return "skip", "already applied", []
+        return "already", None, []
     ext = btns.filter(has_text=re.compile(r"apply (on|at|via) (the )?(company|website|their|employer)|company site", re.I))
     btn = main_apply_btn(page)
     if not btn.count():
@@ -770,6 +780,9 @@ def handle(tr, stats, job, res, info, used, retry=False):
         tr.log_job(job, "Applied (answered with your answers)" if used else "Applied", group=job.get("group"))
         if used: tr.log_answers(job, used)
         stats["retried" if retry else "applied"] += 1; log(tag, "APPLIED")
+    elif res == "already":                        # applied earlier (by hand / another run) - keep it in the tracker
+        tr.log_job(job, "Applied (already applied on Shine)", group=job.get("group"))
+        stats["synced"] += 1; log(tag, "already applied - added to tracker")
     elif res == "pending":
         tr.log_job(job, "Pending - " + ("new question, " if retry else "") + "needs your answer", info,
                    group=job.get("group"))
@@ -844,13 +857,15 @@ class TabPool:
 
 
 def filter_cards(cards, tr, seen):
-    batch, why = [], {"known": 0, "title": 0, "old": 0, "exp": 0, "loc": 0}
+    batch, why = [], {"known": 0, "synced": 0, "title": 0, "old": 0, "exp": 0, "loc": 0}
     for j in cards:
         if j["id"] in tr.known or j["id"] in seen: why["known"] += 1; continue
-        if j.get("applied"): why["known"] += 1; continue
-        if not KW.search(j["title"]) or BAD.search(j["title"]): why["title"] += 1; continue
+        if j.get("applied"):                     # Shine shows "Applied" on the card: record it, don't re-apply
+            tr.log_job(j, "Applied (already applied on Shine)")
+            seen.add(j["id"]); why["known"] += 1; why["synced"] += 1; continue
         h = posted_hours(j["posted"])
-        if h is not None and h > MAX_HOURS: why["old"] += 1; continue
+        if too_old(h): why["old"] += 1; continue
+        if not KW.search(j["title"]) or BAD.search(j["title"]): why["title"] += 1; continue
         if not exp_ok(j["exp"]): why["exp"] += 1; continue
         if j["loc"] and not LOC_OK.search(j["loc"]): why["loc"] += 1; continue
         j["age_h"] = h
@@ -860,7 +875,7 @@ def filter_cards(cards, tr, seen):
 
 def main():
     tr = Tracker(TRACKER)
-    stats = {"applied": 0, "pending": 0, "manual": 0, "retried": 0, "skipped": 0}
+    stats = {"applied": 0, "pending": 0, "manual": 0, "retried": 0, "skipped": 0, "synced": 0}
     if not Path(CHROME).exists():
         sys.exit(f"Chrome not found at {CHROME} (set SHINE_CHROME_PATH in .env)")
 
@@ -895,8 +910,12 @@ def main():
                         log("   search error:", str(e).splitlines()[0]); continue
                     batch, why = filter_cards(cards, tr, seen)
                     log(f"  '{q}' in {loc or 'all India'}: {len(cards)} listed | already seen {why['known']}, "
-                        f"title {why['title']}, older {why['old']}, exp {why['exp']}, location {why['loc']} "
+                        f"older than {MAX_HOURS}h {why['old']}, title not your role {why['title']}, exp {why['exp']}, location {why['loc']} "
                         f"-> {len(batch)} to apply")
+                    if why["synced"]:
+                        stats["synced"] += why["synced"]
+                        log(f"   {why['synced']} already-applied job(s) added to the tracker")
+                        tr.save(stats)
                     if batch:
                         stop = pool.run(batch, tr, stats)
                     pause(1.5, 3)
