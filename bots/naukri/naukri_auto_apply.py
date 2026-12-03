@@ -18,7 +18,7 @@ yourself in the window (the script waits), or it stops and tells you.
 
 Setup:  see README.md
 """
-import os, re, sys, time, json, difflib, datetime, random
+import os, re, sys, time, json, datetime, random
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -75,8 +75,29 @@ def jid(url):
     return m.group(1) if m else None
 
 
+def clean_q(s):
+    """Strip bot notes so a stored question matches the live one, e.g.
+    'Python years answered "4.5" (submitted); NEW question: How many years ...?' -> 'How many years ...?'
+    'What is your Notice Period? (same as earlier answered ...)' -> 'What is your Notice Period?'"""
+    s = str(s or "")
+    if "NEW question:" in s:
+        s = s.split("NEW question:")[-1]
+    s = re.sub(r"\s*\((?:same as|full question|submitting|answered)[^)]*\)\s*$", "", s, flags=re.I)
+    return s.strip()
+
+
 def norm(s):
-    return re.sub(r"[^a-z0-9 ]", "", (s or "").lower()).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", clean_q(s).lower())).strip()
+
+
+_FILLER = set("a an the of in on for with to do does did you your have has had are is be been "
+               "please kindly mention enter provide what how many much total".split())
+
+
+def _content_words(s):
+    """Meaningful words of a normalized question, plurals folded ('years' == 'year')."""
+    return frozenset(w[:-1] if len(w) > 3 and w.endswith("s") else w
+                     for w in s.split() if w not in _FILLER)
 
 
 def role_group(title):
@@ -126,14 +147,18 @@ class Tracker:
         return bank
 
     def answer_for(self, question):
-        """Exact / near-exact match only -- never guesses."""
+        """Same question seen before -> reuse its saved answer. Never guesses: besides an exact
+        match, only allows differences in filler words / plurals / punctuation, so
+        'AI engineering' can never pick up the answer saved for 'Data engineering'."""
         q = norm(question)
+        if not q: return None
         if q in self.bank: return self.bank[q]
-        best, score = None, 0
+        qk = _content_words(q)
+        if not qk: return None
         for k, v in self.bank.items():
-            s = difflib.SequenceMatcher(None, q, k).ratio()
-            if s > score: best, score = v, s
-        return best if score >= 0.92 else None
+            if _content_words(k) == qk:
+                return v
+        return None
 
     def _append(self, ws, row):
         ws.append(row)
@@ -431,9 +456,37 @@ def loc_ok(blob):
     return "pune" in b or "remote" in b or "work from home" in b
 
 
-def bot_question(page):
+# chatbot messages that are not questions (greeting / errors / thanks)
+NOT_A_QUESTION = re.compile(r"thank you for showing interest|kindly answer all the recruiter|"
+                            r"something went wrong|please try again later|thank you for your response", re.I)
+
+
+def _last_bot_msg(page):
     msgs = page.eval_on_selector_all("[class*=botMsg]", "els => els.map(e => e.innerText.trim()).filter(Boolean)")
+    msgs = [m for m in msgs if not NOT_A_QUESTION.search(m)]
     return msgs[-1] if msgs else ""
+
+
+def bot_question(page, timeout=8):
+    """Return the latest real chatbot question. Waits until it has rendered (skips the
+    'Hi <name>, thank you for showing interest...' greeting) and its text has stopped changing,
+    so the full question is captured instead of the greeting or a half-typed line."""
+    end = time.time() + timeout
+    last, stable = "", 0
+    while time.time() < end:
+        try:
+            cur = _last_bot_msg(page)
+        except Exception:
+            cur = ""
+        if cur and cur == last:
+            stable += 1
+            if stable >= 2:  # unchanged for ~0.8s -> fully rendered
+                return cur
+        else:
+            stable = 0
+        last = cur
+        page.wait_for_timeout(400)
+    return last
 
 
 def chat_open(page):
