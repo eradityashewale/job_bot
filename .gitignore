@@ -32,3 +32,4 @@ bots/linkedin/resumes/*
 Thumbs.db
 Desktop.ini
 .DS_Store
+teacher_state.json

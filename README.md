@@ -90,3 +90,13 @@ Tracker: `bots/linkedin/LinkedIn_Job_Applications.xlsx`. Chrome profile: `bots/l
 - Limits: 10 emails per run, 25 per day, 45-120 seconds apart, and the same recruiter is not emailed again for 30 days.
 - Skips job-seeker posts, paid-course or fee posts, other tech stacks, and posts outside your experience or location.
 - Automating LinkedIn is against its terms and can get an account restricted. Keep runs few and do not schedule them often.
+
+---
+# Teacher outreach bot (`teacher_outreach.py`)
+Preview: `bots\05_Freelance_Teachers\run_teacher_outreach.bat --dry-run` (no Connect or Send clicks). Live: `bots\05_Freelance_Teachers\run_teacher_outreach.bat`.
+Output goes to `bots\05_Freelance_Teachers\logs\teacher_outreach.log`. It follows `RUNBOOK.md` in the same folder.
+Tracker: `bots/05_Freelance_Teachers/Teacher_Outreach_Tracker.xlsx` (sheet "Teachers", edited in place). Chrome profile: `bots/05_Freelance_Teachers/teacher_profile/`. Log in to LinkedIn there on the first run.
+- Accepted invites get one short message, personalised to subject and platform, offering thumbnails, Instagram management, websites and question banks. Nobody is messaged twice.
+- Replies are recorded in "Their Reply" (Lead Status = Replied) and listed in the summary. The bot never answers them.
+- New invites: 3 per run and 20 per day at most, sent without a note. Search keywords rotate (position saved in `teacher_state.json`).
+- Stops at once on a weekly invitation limit, a security check, a restriction warning or a sign-in page.
