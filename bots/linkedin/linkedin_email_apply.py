@@ -47,6 +47,11 @@ PHONE = E("PHONE")
 PROFILE_URL = E("PROFILE_URL")
 NOTICE = E("NOTICE_PERIOD")
 EXPERIENCE = int(os.getenv("EXPERIENCE_YEARS", "5"))
+# Used to fill subject templates such as "Role – Candidate Name – Preferred Location"
+PREFERRED_LOCATION = E("PREFERRED_LOCATION", "Pune")
+CURRENT_LOCATION = E("CURRENT_LOCATION", PREFERRED_LOCATION)
+CURRENT_CTC = E("CURRENT_CTC")
+EXPECTED_CTC = E("EXPECTED_CTC")
 
 SENDER_EMAIL = ""   # read from your logged-in Gmail
 
@@ -282,6 +287,68 @@ def post_subject(text):
     return clean_line(m.group(1), 100) if m else ""
 
 
+def subject_values(title, skills):
+    """What each placeholder in a recruiter's subject template stands for. Empty = unknown."""
+    loc = PREFERRED_LOCATION
+    exp = f"{EXPERIENCE} Years"
+    return {
+        "name": NAME, "candidate name": NAME, "your name": NAME, "full name": NAME, "candidate": NAME,
+        "candidate full name": NAME, "applicant name": NAME, "my name": NAME,
+        "location": loc, "preferred location": loc, "current location": CURRENT_LOCATION or loc,
+        "job location": loc, "preferred job location": loc, "your location": loc, "city": loc,
+        "experience": exp, "total experience": exp, "years of experience": exp, "yoe": exp, "exp": exp,
+        "relevant experience": exp, "total exp": exp, "no of years": exp, "years": exp,
+        "notice period": NOTICE, "notice": NOTICE, "np": NOTICE,
+        "current ctc": CURRENT_CTC, "ctc": CURRENT_CTC, "expected ctc": EXPECTED_CTC, "ectc": EXPECTED_CTC,
+        "role": title, "position": title, "job title": title, "role name": title, "position name": title,
+        "designation": title, "role applied for": title, "position applied for": title,
+        "skill": join_words(skills[:3]) if skills else "", "skills": join_words(skills[:3]) if skills else "",
+        "primary skill": skills[0] if skills else "", "key skills": join_words(skills[:3]) if skills else "",
+        "contact number": PHONE, "phone": PHONE, "mobile": PHONE, "mobile number": PHONE, "phone number": PHONE,
+    }
+
+
+def fill_subject(subject, title, skills):
+    """Replace template words like 'Candidate Name' or '[Preferred Location]' in a subject copied from a post.
+    Returns "" when a placeholder needs a value we don't have, so the caller uses the default subject."""
+    values = subject_values(title, skills)
+    key = lambda s: re.sub(r"[^a-z ]", "", s.lower().replace("&", " ")).strip()
+    missing = False
+
+    def fill(m):
+        nonlocal missing
+        k = key(m.group(1))
+        if k in values:
+            if not values[k]:
+                missing = True
+            return values[k]
+        if not m.group(0).startswith("("):  # "(Remote)" is real text; "[Current Company]" is a placeholder
+            missing = True
+        return m.group(0)
+
+    # 1. Bracketed placeholders anywhere: [Name], <Location>, {Experience}, (Notice Period)
+    out = re.sub(r"[\[<{(]\s*([^\]>})]{1,40}?)\s*[\]>})]", fill, subject)
+    # 2. Bare placeholders that make up a whole segment: "AI Engineer – BNY – Candidate Name – Preferred Location"
+    parts = re.split(r"(\s+[-–—|/:]\s+|\s*[|–—,_]\s*)", out)
+    for i in range(0, len(parts), 2):
+        k = key(parts[i])
+        if k in values and parts[i].strip():
+            if not values[k]:
+                missing = True
+            lead = parts[i][:len(parts[i]) - len(parts[i].lstrip())]
+            trail = parts[i][len(parts[i].rstrip()):]
+            parts[i] = lead + values[k] + trail
+    out = "".join(parts)
+    # 3. Placeholder phrases inside a longer segment: "Application - Your Name 5 yrs"
+    for phrase in ("candidate name", "your name", "full name", "preferred location", "current location",
+                   "notice period", "total experience", "years of experience"):
+        if re.search(rf"\b{phrase}\b", out, re.I):
+            if not values[phrase]:
+                missing = True
+            out = re.sub(rf"\b{phrase}\b", lambda _m: values[phrase], out, flags=re.I)
+    return "" if missing else clean_line(out, 120)
+
+
 def matched_skills(jd, resume_text):
     found = []
     for name, rx in SKILL_RE.items():
@@ -365,7 +432,8 @@ def evaluate(post, resumes, template):
     if len(d["skills"]) < MIN_SKILLS:
         d["status"] = "review"; d["reason"] = f"only {len(d['skills'])} skill(s) match this resume"; return d
     who = f" - {NAME}" if NAME else ""
-    d["subject"] = post_subject(text) or clean_line(f"Application for {d['title']}{who} ({EXPERIENCE} yrs experience)")
+    d["subject"] = (fill_subject(post_subject(text), d["title"], d["skills"])
+                    or clean_line(f"Application for {d['title']}{who} - {PREFERRED_LOCATION} ({EXPERIENCE} yrs experience)"))
     d["letter"] = build_letter(template, post, d["email"], d["title"], d["company"], d["skills"])
     d["status"] = "ready"
     return d
